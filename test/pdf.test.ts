@@ -198,3 +198,37 @@ test('two tables set side by side on their own row baselines are split apart', a
 	assert.deepEqual(rows(tables[1].grid)[0], ['Call sign', 'Frequency', 'Format'])
 	assert.deepEqual(rows(tables[1].grid)[5], ['WMFS', '92.9 FM', 'Sports'])
 })
+
+test('text-gap headers retain dates above numbered columns without taking unrelated dates', () => {
+	const read = (shift: number, gap: number, dates: string[]) => {
+		const items: PdfLayoutItem[] = []
+		const put = (text: string, x: number, y: number, width = text.length * 5) => {
+			items.push({ text, x, y, width, height: 9, rotation: 0, fontName: 'regular', hasEOL: true })
+		}
+		put(dates[0], 321 + shift, 689 + gap, 45)
+		put(dates[1], 375 + shift, 689 + gap, 45)
+		put('(1)', 338, 689)
+		put('(2)', 392, 689)
+		put('Change', 446, 711)
+		put('Net', 436, 693)
+		put('(1)-(2)', 437, 680)
+		put('%', 486, 687)
+		for (const [i, label] of ['Rent', 'Staff', 'Fees', 'Tax'].entries()) {
+			const y = 644 - i * 18
+			put(label, 65, y)
+			put(String(150 + i * 15), 350, y)
+			put(String(100 + i * 10), 404, y)
+			put(String(50 + i * 5), 460, y)
+			put('50', 493, y)
+		}
+		return rows(layoutTables([{ width: 600, height: 842, pageNumber: 1, items }])[0].grid)
+	}
+	const dates = ['31/12/2030', '31/12/2029']
+	const table = read(0, 13, dates)
+	assert.deepEqual(table[0].slice(1, 3), dates)
+	assert.deepEqual(table[1].slice(1, 3), ['(1)', '(2)'])
+	assert.deepEqual(table[2], ['Rent', '150', '100', '50', '50'])
+	assert.ok(!read(-90, 13, dates).flat().includes(dates[0]))
+	assert.ok(!read(0, 55, dates).flat().includes(dates[0]))
+	assert.ok(!read(0, 13, ['1,500', '1,200']).flat().includes('1,500'))
+})

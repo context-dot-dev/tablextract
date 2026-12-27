@@ -2646,6 +2646,47 @@ const bodyLeftMargin = (lines: PdfLine[]): number => {
 	return bestX;
 };
 
+// Narrow gaps can merge adjacent dates into one prose cell. Recover the
+// original items only when every numbered column has a matching date.
+const retainStackedPeriods = (line: PdfLine, rows: string[][]): boolean => {
+	if (rows.length < 3) return false;
+	const markers = (gridExportRowCells.get(rows[1]) ?? [])
+		.filter(({ columns, cell }) =>
+			columns.length === 1 && /^\(\d+\)$/u.test(cell.text)
+		)
+		.sort((a, b) => a.columns[0] - b.columns[0]);
+	const periods = line.items.filter((item) => item.text.trim()).sort((a, b) => a.x - b.x);
+	if (markers.length < 2 || periods.length !== markers.length) return false;
+
+	const header = rows[0];
+	for (const [i, { cell, columns }] of markers.entries()) {
+		const item = periods[i];
+		const gap = item.y - cell.items[0].y;
+		if (
+			header[columns[0]] ||
+			!PERIOD_HEADER_PATTERN.test(item.text.trim()) ||
+			cell.text !== `(${i + 1})` ||
+			gap <= 0 ||
+			gap > item.height * HEADER_ABOVE_LINE_GAP_RATIO ||
+			Math.abs(item.x + item.width / 2 - (cell.startX + cell.endX) / 2) > item.height
+		) return false;
+	}
+
+	const entries = gridExportRowCells.get(header) ?? [];
+	for (const [i, item] of periods.entries()) {
+		const columns = markers[i].columns;
+		const text = item.text.trim();
+		header[columns[0]] = text;
+		entries.push({
+			columns,
+			lineIndex: 0,
+			cell: { items: [item], text, startX: item.x, endX: item.x + item.width, widestItemGap: 0 },
+		});
+	}
+	gridExportRowCells.set(header, entries);
+	return true;
+};
+
 // Hand a finished table's rows, their cells and its geometry to the collector of the page being segmented.
 const emitGridExportTable = (
 	pageNumber: number,
@@ -2917,7 +2958,21 @@ const segmentLines = (
 								) && !readingRows.flat().some(hasLeaderDots)
 							)
 						: readingRows;
-				if (kind === 'table') emitGridExportTable(pageNumber, rows, isRtl);
+				if (kind === 'table') {
+					const prior = segments.at(-1);
+					if (
+						!isRtl &&
+						prior?.kind === 'prose' &&
+						prior.lines.length &&
+						proseLineIndices.get(prior.lines[prior.lines.length - 1]) === index - 1 &&
+						retainStackedPeriods(lines[index - 1], rows)
+					) {
+						prior.lines.pop();
+						if (!prior.lines.length) segments.pop();
+						tableLines.unshift(lines[index - 1]);
+					}
+					emitGridExportTable(pageNumber, rows, isRtl);
+				}
 				segments.push({
 					kind,
 					rows: kind === 'table' ? rows : outputRows,
