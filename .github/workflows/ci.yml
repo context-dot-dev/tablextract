@@ -41,7 +41,7 @@ jobs:
       - run: npm run test:release
       - run: npm run test:coverage
       - run: npm run test:package
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: tablextract-npm-package-node-${{ matrix.node }}
           path: '*.tgz'
