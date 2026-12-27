@@ -15,6 +15,15 @@ const page = `<h1>Report</h1>
 <tr><td colspan=3><table><tr><td>inner a</td><td>1</td></tr><tr><td>inner b</td><td>2</td></tr></table></td></tr></table>
 <table><tr><td><a href="/">Home</a></td><td><a href="/about">About</a></td></tr></table>`
 
+test('extract keeps the budget attached to the region in the second tbody', { skip }, () => {
+	const html = `<table><thead><tr><th>Region</th><th>Budget</th></tr></thead>
+		<tbody><tr><td rowspan="0">North</td><td>100</td></tr><tr><td>200</td></tr></tbody>
+		<tbody><tr><td>South</td><td>300</td></tr></tbody></table>`
+	const [table] = extract(html)
+	assert.ok(table.kind === 'data')
+	assert.deepEqual(table.records[2].cells, { Region: 'South', Budget: '300' })
+})
+
 test('extract returns every table on the page, nested ones included', { skip }, () => {
 	const tables = extract(page)
 	assert.equal(tables.length, 3)

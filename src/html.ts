@@ -110,7 +110,7 @@ type CellBuilder = {
 	shaded: boolean
 }
 
-type RowBuilder = { cells: CellBuilder[]; group: 'thead' | 'tbody' | 'tfoot'; bold: boolean; shaded: boolean; align: Align | null; hidden: boolean; index: number | null }
+type RowBuilder = { groupId: number; cells: CellBuilder[]; group: 'thead' | 'tbody' | 'tfoot'; bold: boolean; shaded: boolean; align: Align | null; hidden: boolean; index: number | null }
 
 type TableBuilder = {
 	order: number
@@ -118,6 +118,7 @@ type TableBuilder = {
 	attrs: Record<string, string>
 	rows: RowBuilder[]
 	group: 'thead' | 'tbody' | 'tfoot'
+	groupId: number
 	row: RowBuilder | null
 	cell: CellBuilder | null
 	caption: string | null
@@ -170,7 +171,7 @@ export function parseTables(html: string): Grid[] {
 	const newTable = (attrs: Record<string, string>, aria: boolean, start: number): TableBuilder => {
 		const kept: Record<string, string> = {}
 		for (const k of KEPT_ATTRS) if (attrs[k] !== undefined) kept[k] = attrs[k]
-		return { order: order++, depth: tables.length, attrs: kept, rows: [], group: 'tbody', row: null, cell: null, caption: null, captionBuf: null, aria, dir: tableDir(attrs), start, end: start }
+		return { order: order++, depth: tables.length, attrs: kept, rows: [], groupId: 0, group: 'tbody', row: null, cell: null, caption: null, captionBuf: null, aria, dir: tableDir(attrs), start, end: start }
 	}
 
 	const top = (): TableBuilder | undefined => tables[tables.length - 1]
@@ -235,7 +236,7 @@ export function parseTables(html: string): Grid[] {
 		closeRow(t)
 		const style = parseStyle(attrs.style)
 		const index = parseInt(attrs['aria-rowindex'] ?? '', 10)
-		t.row = { cells: [], group: t.group, bold: isBoldWeight(style['font-weight']), shaded: isShaded(attrs, style), align: readAlign(attrs, style), hidden: isHiddenStyle(attrs, style), index: Number.isFinite(index) ? index : null }
+		t.row = { cells: [], groupId: t.groupId, group: t.group, bold: isBoldWeight(style['font-weight']), shaded: isShaded(attrs, style), align: readAlign(attrs, style), hidden: isHiddenStyle(attrs, style), index: Number.isFinite(index) ? index : null }
 	}
 
 	const openCell = (t: TableBuilder, th: boolean, attrs: Record<string, string>) => {
@@ -356,6 +357,7 @@ export function parseTables(html: string): Grid[] {
 				case 'thead': case 'tbody': case 'tfoot':
 					closeRow(t)
 					t.group = 'tbody'
+					t.groupId++
 					break
 				case 'tr':
 					closeRow(t)
@@ -417,6 +419,7 @@ export function parseTables(html: string): Grid[] {
 			case 'thead': case 'tbody': case 'tfoot':
 				closeRow(t)
 				t.group = name
+				t.groupId++
 				break
 			case 'tr':
 				openRow(t, attrs)
@@ -514,7 +517,7 @@ function buildGrid(t: TableBuilder): Grid | null {
 
 	const groupEnd: number[] = new Array(rows.length)
 	for (let r = rows.length - 1; r >= 0; r--)
-		groupEnd[r] = r + 1 < rows.length && rows[r + 1].group === rows[r].group ? groupEnd[r + 1] : r + 1
+		groupEnd[r] = r + 1 < rows.length && rows[r + 1].groupId === rows[r].groupId ? groupEnd[r + 1] : r + 1
 
 	const place = (clampTo: number | null) => {
 		const occ: Uint8Array[] = []

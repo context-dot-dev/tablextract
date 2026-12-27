@@ -156,3 +156,13 @@ test('expand rejects string, negative, and invalid spans without overwriting val
 test('literal less-than text between split tables prevents joining', () => {
 	assert.equal(parseTables(`<table><tr><th>A</th><th>B</th></tr></table> < 5 participants <table><tr><td>1</td><td>2</td></tr></table>`).length, 2)
 })
+
+test('row spans stop at the next tbody even when both groups have the same tag', () => {
+	for (const span of [0, 2, 5]) {
+		for (const close of ['', '</tbody>']) {
+			const m = texts(`<table><tbody><tr><td rowspan="${span}">North</td><td>100</td></tr>
+				<tr><td>200</td></tr>${close}<tbody><tr><td>South</td><td>300</td></tr></tbody></table>`)
+			assert.deepEqual(m, [['North', '100'], ['North', '200'], ['South', '300']])
+		}
+	}
+})
