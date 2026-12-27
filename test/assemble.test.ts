@@ -37,6 +37,13 @@ test('duplicate keys get a counter', () => {
 	assert.deepEqual(columnKeys([['A'], ['A'], [], [], ['A', 'B']]), ['A', 'A (2)', '', '(2)', 'A > B'])
 })
 
+test('generated column keys skip literal headers regardless of order', () => {
+	assert.deepEqual(columnKeys([['Budget'], ['Budget'], ['Budget (2)']]), ['Budget', 'Budget (3)', 'Budget (2)'])
+	assert.deepEqual(columnKeys([['Budget (2)'], ['Budget'], ['Budget']]), ['Budget (2)', 'Budget', 'Budget (3)'])
+	assert.deepEqual(columnKeys([[], [], ['(2)'], ['(3)']]), ['', '(4)', '(2)', '(3)'])
+	assert.deepEqual(columnKeys([['A', 'B'], ['A > B'], ['A', 'B (2)']]), ['A > B', 'A > B (3)', 'A > B (2)'])
+})
+
 test('sections give the path, totals are flagged and stay in records', () => {
 	const g = grid(`<table>
 		<tr><td></td><td>2024</td></tr>

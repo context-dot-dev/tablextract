@@ -56,3 +56,13 @@ test('a dir="rtl" table extracts exactly like the same table without it', { skip
 	const plain = analyze(parseTables(page)[0]).prediction
 	assert.deepEqual(analyze(g).prediction.cols.map((c) => c.role), plain.cols.map((c) => c.role).toReversed())
 })
+
+test('extract preserves every amount when a literal header matches a duplicate suffix', { skip }, () => {
+	const html = `<table><tr><th>Year</th><th>Budget</th><th>Budget</th><th>Budget (2)</th></tr>
+		<tr><td>2024</td><td>100</td><td>200</td><td>300</td></tr>
+		<tr><td>2025</td><td>110</td><td>210</td><td>310</td></tr>
+		<tr><td>2026</td><td>120</td><td>220</td><td>320</td></tr></table>`
+	const [table] = extract(html)
+	assert.ok(table.kind === 'data')
+	assert.deepEqual(table.records[0].cells, { Year: '2024', Budget: '100', 'Budget (3)': '200', 'Budget (2)': '300' })
+})

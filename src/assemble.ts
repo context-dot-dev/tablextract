@@ -46,12 +46,23 @@ const UNITS_NOTE = /^\(.*\)$|\bin (?:thousands|millions|billions)\b|\b(?:thousan
 
 // Unique record keys for a list of header paths: "A > B", duplicates get " (2)", " (3)", ...
 export function columnKeys(columns: string[][]): string[] {
+	// Reserve literal names first so a generated suffix cannot overwrite a later column.
+	const bases = columns.map((p) => p.join(' > '))
+	const reserved = new Set(bases)
 	const seen = new Map<string, number>()
-	return columns.map((p) => {
-		const base = p.join(' > ')
-		const n = (seen.get(base) ?? 0) + 1
+	return bases.map((base) => {
+		let n = seen.get(base) ?? 0
+		if (!n) {
+			seen.set(base, 1)
+			return base
+		}
+		let key: string
+		do {
+			n++
+			key = base ? `${base} (${n})` : `(${n})`
+		} while (reserved.has(key))
 		seen.set(base, n)
-		return n === 1 ? base : base ? `${base} (${n})` : `(${n})`
+		return key
 	})
 }
 
