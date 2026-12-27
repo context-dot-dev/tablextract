@@ -93,6 +93,35 @@ test('symbols in spacer columns merge into the neighbouring value', () => {
 	])
 })
 
+test('currency suffixes stay inside the period that spans the amount and symbol', () => {
+	const g = grid(`<table>
+		<tr><th>Site</th><th colspan=2>2025</th><th colspan=2>2026</th></tr>
+		<tr><td>Nord</td><td>100</td><td>€</td><td>120</td><td>£</td></tr>
+		<tr><td>Sud</td><td></td><td>€</td><td>220</td><td>£</td></tr></table>`)
+	const t = data(assemble(g, labels('h0 d0 d0', 'Sd_d_')))
+	assert.deepEqual(t.records.map((r) => r.cells), [
+		{ Site: 'Nord', '2025': '100€', '2026': '120£' },
+		{ Site: 'Sud', '2026': '220£' },
+	])
+})
+
+test('a trailing currency spacer attaches to a number, while a prefix keeps its right-hand value', () => {
+	const g = grid(`<table><tr><th>Item</th><th>Old</th><th></th><th>New</th><th></th></tr>
+		<tr><td>A</td><td>12</td><td>$</td><td>15</td><td></td></tr><tr><td>B</td><td>18</td><td></td><td>20</td><td>€</td></tr></table>`)
+	const t = data(assemble(g, labels('h0 d0 d0', 'Sd_d_')))
+	assert.deepEqual(t.records[0].cells, { Item: 'A', Old: '12', New: '$15' })
+	assert.deepEqual(t.records[1].cells, { Item: 'B', Old: '18', New: '20€' })
+})
+
+test('spacer repair respects a separately headed currency between two named measures', () => {
+	const g = grid(`<table><tr><th>Price</th><th>Currency</th><th>Change</th></tr>
+		<tr><td>15</td><td>£</td><td>-10%</td></tr>
+		<tr><td>20</td><td>R</td><td>5%</td></tr></table>`)
+	const t = data(assemble(g, labels('h0 d0 d0', 'd_d'), { repairSpacers: true }))
+	assert.deepEqual(t.records[0].cells, { Price: '15', Currency: '£', Change: '-10%' })
+	assert.deepEqual(t.records[1].cells, { Price: '20', Currency: 'R', Change: '5%' })
+})
+
 test('header text that sits only over a spacer column is borrowed by the value column', () => {
 	const g = grid(`<table>
 		<tr><td></td><td>2017</td><td></td><td>2016</td><td></td></tr>
@@ -340,4 +369,21 @@ test('rtl grids from the html parser assemble in logical order', () => {
 	const t = assemble(g, { kind: 'data', orientation: 'columns', rows: [{ role: 'header', level: 0 }, { role: 'data', level: 0 }], cols: [{ role: 'data' }, { role: 'stub' }] })
 	assert.deepEqual(t.kind === 'data' && t.columns, [['Country'], ['Capital']])
 	assert.deepEqual(t.kind === 'data' && t.records, [{ path: [], cells: { Country: 'Egypt', Capital: 'Cairo' } }])
+})
+
+test('a grouped amount does not take the currency prefix of a separately dated column', () => {
+	const g = grid(`<table><tr><th colspan=2>Fair value</th><th></th></tr>
+		<tr><th>2024</th><th>2023</th><th></th></tr>
+		<tr><td>$ 83</td><td>$</td><td>61</td></tr></table>`)
+	const t = data(assemble(g, labels('h0 h0 d0', 'd_d'), { repairSpacers: true }))
+	assert.deepEqual(t.records[0].cells, { 'Fair value > 2024': '$ 83', '2023': '$61' })
+})
+
+test('a period or a footnote above a currency prefix does not make it a currency column', () => {
+	for (const marker of ['2024', 'FY 2024', 'Q1 2024', '2024 Q4', 'Dec 31, 2024', '⁴']) {
+		const g = grid(`<table><tr><th>Item</th><th>${marker}</th><th>Amount</th></tr>
+			<tr><td>A</td><td>$</td><td>527</td></tr></table>`)
+		const t = data(assemble(g, labels('h0 d0', 'S_d'), { repairSpacers: true }))
+		assert.deepEqual(t.records[0].cells, { Item: 'A', Amount: '$527' })
+	}
 })

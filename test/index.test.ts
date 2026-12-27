@@ -25,6 +25,14 @@ test('extract returns every table on the page, nested ones included', { skip }, 
 	assert.ok(t.records.some((r) => r.total && r.cells.State === 'Total'))
 })
 
+test('a currency suffix never crosses a fiscal year boundary', { skip }, () => {
+	const [table] = extract(`<table><tr><th>Site</th><th colspan=2>2025</th><th colspan=2>2026</th></tr>
+		<tr><td>Nord</td><td>100</td><td>€</td><td>120</td><td>€</td></tr>
+		<tr><td>Sud</td><td>200</td><td>€</td><td>220</td><td>€</td></tr></table>`)
+	assert.ok(table.kind === 'data')
+	assert.deepEqual(table.records[0].cells, { Site: 'Nord', '2025': '100€', '2026': '120€' })
+})
+
 test('an explicit model, setModel and extractTable agree', { skip }, () => {
 	const bytes = new Uint8Array(readFileSync(bin))
 	const a = extract(page, { model: bytes })

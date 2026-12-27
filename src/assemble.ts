@@ -39,6 +39,7 @@ export type AssembleOptions = {
 }
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim()
+const CURRENCY = /^[A-Z]{0,3}[$\u20ac\u00a3\u00a5\u20b9]$/
 const SYM_PREFIX = /^\(?\s?(?:[A-Z]{0,3}[$\u20ac\u00a3\u00a5\u20b9])?\s?\(?$/
 const SYM_SUFFIX = /^[)%\u2030\s]+$/
 const FOOTNOTE_MARK = /^(?:\(?[a-z0-9]{1,2}\)|\[[a-z0-9]{1,3}\]|[*\u2020\u2021\u00a7#]+|[a-z])$/i
@@ -149,13 +150,21 @@ export function assemble(grid: Grid, labels: LabelsLike, opts: AssembleOptions =
 	const m = expand(g)
 	if (opts.repairSpacers) {
 		const realText = (k: number) => {
+			let currency = false
 			for (let r = 0; r < g.nRows; r++) {
 				const c = m[r][k]
 				if (!c || c.row !== r || c.col !== k || c.colSpan > 1 || (role(r) !== 'data' && role(r) !== 'total')) continue
 				const t = c.text.trim()
 				if (t && !SYM_PREFIX.test(t) && !SYM_SUFFIX.test(t) && !FOOTNOTE_MARK.test(t)) return true
+				if (CURRENCY.test(t)) currency = true
 			}
-			return false
+			// A header over a prefix may name a blank-headed amount. Keep independently headed currencies.
+			return currency && rowRoles.some((ro, h) => {
+				const head = m[h][k]
+				if (ro !== 'header' || head?.colSpan !== 1 || !/\p{L}/u.test(head.text)) return false
+				// Period labels such as "FY 2024" can sit over a currency prefix.
+				return cellType(head.text) === 'text' && (k + 1 === g.nCols || m[h][k + 1]?.text.trim())
+			})
 		}
 		for (let k = 0; k < g.nCols; k++) {
 			if (!spacer(k) || !realText(k)) continue
@@ -216,6 +225,13 @@ export function assemble(grid: Grid, labels: LabelsLike, opts: AssembleOptions =
 	}
 
 	// symbols in their own spacer cell join the neighbouring value: "$" + "294,866", "(565" + ")", "15" + "%"
+	const suffixCols = new Set<number>()
+	for (const c of g.cells) {
+		if (role(c.row) !== 'header' || !text(c)) continue
+		// A more specific heading over the spacer can name the next amount.
+		if (c.colSpan === 2) suffixCols.add(c.col + 1)
+		if (c.colSpan === 1) suffixCols.delete(c.col)
+	}
 	const inSpacers = (c: Cell) => {
 		for (let k = c.col; k < c.col + c.colSpan; k++) if (!spacer(k)) return false
 		return true
@@ -227,6 +243,12 @@ export function assemble(grid: Grid, labels: LabelsLike, opts: AssembleOptions =
 			if (!c || !t || !spacer(k) || !inSpacers(c) || !SYM_PREFIX.test(t) || SYM_SUFFIX.test(t)) continue
 			let j = c.col + c.colSpan
 			while (j < g.nCols && spacer(j)) j++
+			// A currency at the end of a period belongs to its amount, even if another period follows.
+			if (CURRENCY.test(t) && k > 0 && !spacer(k - 1) && (j === g.nCols || suffixCols.has(k))) {
+				const left = m[r][k - 1]
+				if (left && left.row === r && /\d/.test(text(left))) { txt.set(left, text(left) + t); txt.set(c, '') }
+				continue
+			}
 			const to = j < g.nCols ? m[r][j] : null
 			if (to && to.row === r && text(to)) { txt.set(to, t + text(to)); txt.set(c, '') }
 		}
