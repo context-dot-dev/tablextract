@@ -300,7 +300,7 @@ const DIGIT_GROUP_LEAD_PATTERN = /(?:^|\s)[(\-–—−]?\p{Sc}?\d{1,3}$/u;
 const DIGIT_GROUP_PATTERN = /^\d{3}(?:[.,]\d+)?[-−)]?(?:\s|$)/u;
 const LONE_PLACEHOLDER_PATTERN = /^(?:[-–—−]|n\/a)$/iu;
 const RANGE_DASH_PATTERN = /^[-–]$/u;
-const FOOTNOTE_MARKER_MAX_HEIGHT_RATIO = 0.8;
+const SMALL_SCRIPT_MAX_HEIGHT_RATIO = 0.85;
 const PARENTHESIZED_LAST_TOKEN_PATTERN = /(?:^|\s)\(\S*$/;
 // Four leader dots: three are an ellipsis.
 const LEADER_RUN_END_PATTERN = /(?:[.·…]\s?){3}[.·…]$/u;
@@ -606,6 +606,7 @@ const renderItems = (
 		kind: 'super' | 'sub';
 		text: string;
 		isSpacedFromText: boolean;
+		baseY: number;
 	} | null = null;
 	// pdf.js can split a folded raised phrase around the large word it folds over, so that word waits until the phrase ends.
 	let foldedBaselineTexts: string[] = [];
@@ -660,8 +661,14 @@ const renderItems = (
 	for (const { item, gap, hasSpaceItemFromPreviousGroup } of orderedItems) {
 		const itemText = normalizePdfItemText(item.text);
 		if (itemText.trim() === '') continue;
-		const isSmall = item.height > 0 && item.height <= baseHeight * 0.8;
-		const isSuper = isSmall && item.y > baseY + baseHeight * 0.18;
+		const isSmall = item.height > 0 && item.height <= baseHeight * SMALL_SCRIPT_MAX_HEIGHT_RATIO;
+		const scriptBaseY =
+			previous !== null &&
+			previous.height > baseHeight * SMALL_SCRIPT_MAX_HEIGHT_RATIO &&
+			boxGap(previous, item) <= COLUMN_GAP
+				? previous.y
+				: scriptRun?.baseY ?? baseY;
+		const isSuper = isSmall && item.y > Math.min(baseY, scriptBaseY) + baseHeight * 0.18;
 		const isSub = isSmall && item.y < baseY - baseHeight * 0.04;
 		// A raised item past the held-back word, not folded under it, follows that word (its footnote marker), so the phrase and the word are written first.
 		const isPastFoldedWord =
@@ -705,6 +712,7 @@ const renderItems = (
 					kind,
 					text: itemText,
 					isSpacedFromText: isSpacedFromPrevious,
+					baseY: scriptBaseY,
 				};
 			}
 			previous = item;
@@ -1141,7 +1149,7 @@ const isValueBreak = (
 		return false;
 	// A raised footnote marker ("12.3¹") belongs to the value it follows.
 	const isFootnoteMarker =
-		item.height <= glyphHeight * FOOTNOTE_MARKER_MAX_HEIGHT_RATIO &&
+		item.height <= glyphHeight * SMALL_SCRIPT_MAX_HEIGHT_RATIO &&
 		FOOTNOTE_MARKER_ONLY_PATTERN.test(item.text.trim());
 	if (isFootnoteMarker) return false;
 	const gap = gapBefore(previous, item);
