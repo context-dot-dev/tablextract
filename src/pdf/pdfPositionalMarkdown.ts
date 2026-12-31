@@ -300,7 +300,7 @@ const DIGIT_GROUP_LEAD_PATTERN = /(?:^|\s)[(\-–—−]?\p{Sc}?\d{1,3}$/u;
 const DIGIT_GROUP_PATTERN = /^\d{3}(?:[.,]\d+)?[-−)]?(?:\s|$)/u;
 const LONE_PLACEHOLDER_PATTERN = /^(?:[-–—−]|n\/a)$/iu;
 const RANGE_DASH_PATTERN = /^[-–]$/u;
-const FOOTNOTE_MARKER_MAX_HEIGHT_RATIO = 0.8;
+const SMALL_SCRIPT_MAX_HEIGHT_RATIO = 0.85;
 const PARENTHESIZED_LAST_TOKEN_PATTERN = /(?:^|\s)\(\S*$/;
 // Four leader dots: three are an ellipsis.
 const LEADER_RUN_END_PATTERN = /(?:[.·…]\s?){3}[.·…]$/u;
@@ -606,6 +606,7 @@ const renderItems = (
 		kind: 'super' | 'sub';
 		text: string;
 		isSpacedFromText: boolean;
+		baseY: number;
 	} | null = null;
 	// pdf.js can split a folded raised phrase around the large word it folds over, so that word waits until the phrase ends.
 	let foldedBaselineTexts: string[] = [];
@@ -660,8 +661,14 @@ const renderItems = (
 	for (const { item, gap, hasSpaceItemFromPreviousGroup } of orderedItems) {
 		const itemText = normalizePdfItemText(item.text);
 		if (itemText.trim() === '') continue;
-		const isSmall = item.height > 0 && item.height <= baseHeight * 0.8;
-		const isSuper = isSmall && item.y > baseY + baseHeight * 0.18;
+		const isSmall = item.height > 0 && item.height <= baseHeight * SMALL_SCRIPT_MAX_HEIGHT_RATIO;
+		const scriptBaseY =
+			previous !== null &&
+			previous.height > baseHeight * SMALL_SCRIPT_MAX_HEIGHT_RATIO &&
+			boxGap(previous, item) <= COLUMN_GAP
+				? previous.y
+				: scriptRun?.baseY ?? baseY;
+		const isSuper = isSmall && item.y > Math.min(baseY, scriptBaseY) + baseHeight * 0.18;
 		const isSub = isSmall && item.y < baseY - baseHeight * 0.04;
 		// A raised item past the held-back word, not folded under it, follows that word (its footnote marker), so the phrase and the word are written first.
 		const isPastFoldedWord =
@@ -705,6 +712,7 @@ const renderItems = (
 					kind,
 					text: itemText,
 					isSpacedFromText: isSpacedFromPrevious,
+					baseY: scriptBaseY,
 				};
 			}
 			previous = item;
@@ -1027,12 +1035,24 @@ const splitIntoCells = (line: PdfLine): Cell[] => {
 			? [item]
 			: splitItemAtValueBreaks(item)
 	);
+	const valueBaselines = new Map<PdfLayoutItem, number>();
+	let valueBaselineY = line.baseY;
+	for (const item of splitContent) {
+		valueBaselines.set(item, valueBaselineY);
+		if (!isRaisedFootnoteMarker(item, line.baseHeight, valueBaselineY))
+			valueBaselineY = item.y;
+	}
 	const cells = splitItemsIntoCells(
 		splitContent,
 		line,
 		(previous, item) =>
 			isColumnBoundary(previous, item) ||
-			isValueBreak(previous, item, line.baseHeight),
+			isValueBreak(
+				previous,
+				item,
+				line.baseHeight,
+				valueBaselines.get(item) ?? line.baseY
+			),
 		shouldPrefixCurrency
 	);
 	lineCells.set(line, cells);
@@ -1132,18 +1152,26 @@ const isValueCellText = (text: string): boolean =>
 const isDigitGroupContinuation = (left: string, right: string): boolean =>
 	DIGIT_GROUP_LEAD_PATTERN.test(left) && DIGIT_GROUP_PATTERN.test(right);
 
+const isRaisedFootnoteMarker = (
+	item: PdfLayoutItem,
+	glyphHeight: number,
+	baselineY: number
+): boolean =>
+	item.height > 0 &&
+	item.height <= glyphHeight * SMALL_SCRIPT_MAX_HEIGHT_RATIO &&
+	FOOTNOTE_MARKER_ONLY_PATTERN.test(item.text.trim()) &&
+	item.y > baselineY + glyphHeight * 0.18;
+
 const isValueBreak = (
 	previous: PdfLayoutItem,
 	item: PdfLayoutItem,
-	glyphHeight: number
+	glyphHeight: number,
+	baselineY: number
 ): boolean => {
 	if (!isValueCellText(previous.text) || !isValueCellText(item.text))
 		return false;
 	// A raised footnote marker ("12.3¹") belongs to the value it follows.
-	const isFootnoteMarker =
-		item.height <= glyphHeight * FOOTNOTE_MARKER_MAX_HEIGHT_RATIO &&
-		FOOTNOTE_MARKER_ONLY_PATTERN.test(item.text.trim());
-	if (isFootnoteMarker) return false;
+	if (isRaisedFootnoteMarker(item, glyphHeight, baselineY)) return false;
 	const gap = gapBefore(previous, item);
 	const isSpaced =
 		gap >= glyphHeight * MIN_VALUE_GAP_RATIO ||

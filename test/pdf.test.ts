@@ -97,6 +97,77 @@ test('layoutTables works on positioned items without pdf.js', () => {
 	assert.deepEqual(tables[0].grid.cells.filter((c) => c.col > 0).map((c) => c.style.align), Array(12).fill('r'))
 })
 
+test('layoutTables keeps a raised superscript footnote mark at browser default size', () => {
+	const baseHeight = 12
+	const data = [
+		['Item', 'Qty', 'Unit price', 'Amount'],
+		['Coffee beans, 1 kg', '24', '$18.50', '$444.00'],
+		['Paper cups, box of 500', '6', '$42.00', '$252.00'],
+		['Oat milk, case of 12', '10', '$31.20', '$312.00'],
+	]
+	const fonts = new Map([
+		['bold', { name: 'ABCDEF+Helvetica-Bold', bold: false, black: false, italic: false }],
+		['regular', { name: 'Helvetica', bold: false, black: false, italic: false }],
+	])
+	const buildTable = (superscriptRatio: number) => {
+		const leftXs = [72, 260, 360, 460]
+		const rightEdges = [250, 320, 440, 550]
+		const items: PdfLayoutItem[] = data.flatMap((row, r) => {
+			const y = 700 - r * 18
+			return row.flatMap((text, c) => {
+				const width = text.length * baseHeight * 0.5
+				const x = c < 2 ? leftXs[c] : rightEdges[c] - width
+				// Chrome's taller line box for the superscript pushes the number below the rest of the row.
+				const raise = baseHeight * 0.42
+				const lineBoxShift = raise - baseHeight * 0.75 * (1 - superscriptRatio)
+				const numberY = r === 2 && c === 1 ? y - lineBoxShift : y
+				const item: PdfLayoutItem = { text, x, y: numberY, width, height: baseHeight, rotation: 0, fontName: r === 0 ? 'bold' : 'regular', hasEOL: c === row.length - 1 }
+				if (r !== 2 || c !== 1) return [item]
+				const supHeight = baseHeight * superscriptRatio
+				return [item, { text: '1', x: x + width, y: numberY + raise, width: supHeight * 0.5, height: supHeight, rotation: 0, fontName: 'regular', hasEOL: false }]
+			})
+		})
+		return layoutTables([{ pageNumber: 1, width: 612, height: 792, items }], { fonts })
+	}
+	for (const ratio of [0.75, 0.83]) {
+		const tables = buildTable(ratio)
+		assert.equal(tables.length, 1)
+		assert.equal(tables[0].kind, 'text-gap')
+		assert.deepEqual(rows(tables[0].grid), [
+			['Item', 'Qty', 'Unit price', 'Amount'],
+			['Coffee beans, 1 kg', '24', '$18.50', '$444.00'],
+			['Paper cups, box of 500', '6¹', '$42.00', '$252.00'],
+			['Oat milk, case of 12', '10', '$31.20', '$312.00'],
+		])
+	}
+})
+
+test('layoutTables keeps baseline-aligned smaller numeric values in separate columns', () => {
+	const baseHeight = 12
+	const data = [
+		['Item', 'A', 'B', 'Amount'],
+		['Coffee beans, 1 kg', '24', '10', '$444.00'],
+		['Oat milk, case of 12', '10', '8', '$312.00'],
+		['Napkins, box', '8', '2', '$102.00'],
+	]
+	const fonts = new Map([
+		['bold', { name: 'ABCDEF+Helvetica-Bold', bold: false, black: false, italic: false }],
+		['regular', { name: 'Helvetica', bold: false, black: false, italic: false }],
+	])
+	const items: PdfLayoutItem[] = data.flatMap((row, r) => {
+		const y = 700 - r * 18
+		return row.map((text, c) => {
+			const height = r === 1 && c === 2 ? baseHeight * 0.83 : baseHeight
+			const width = text.length * height * 0.5
+			const x = c === 0 ? 72 : c === 1 ? 260 : c === 2 ? 276 : 550 - width
+			return { text, x, y, width, height, rotation: 0, fontName: r === 0 ? 'bold' : 'regular', hasEOL: c === row.length - 1 }
+		})
+	})
+	const tables = layoutTables([{ pageNumber: 1, width: 612, height: 792, items }], { fonts })
+	assert.equal(tables.length, 1)
+	assert.deepEqual(rows(tables[0].grid), data)
+})
+
 test('nothing outside src/pdf imports the pdf code', () => {
 	const src = new URL('../src/', import.meta.url).pathname
 	const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === 'pdf' && dir === src ? [] : walk(join(dir, e.name))) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []))
