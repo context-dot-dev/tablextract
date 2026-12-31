@@ -142,6 +142,32 @@ test('layoutTables keeps a raised superscript footnote mark at browser default s
 	}
 })
 
+test('layoutTables keeps baseline-aligned smaller numeric values in separate columns', () => {
+	const baseHeight = 12
+	const data = [
+		['Item', 'A', 'B', 'Amount'],
+		['Coffee beans, 1 kg', '24', '10', '$444.00'],
+		['Oat milk, case of 12', '10', '8', '$312.00'],
+		['Napkins, box', '8', '2', '$102.00'],
+	]
+	const fonts = new Map([
+		['bold', { name: 'ABCDEF+Helvetica-Bold', bold: false, black: false, italic: false }],
+		['regular', { name: 'Helvetica', bold: false, black: false, italic: false }],
+	])
+	const items: PdfLayoutItem[] = data.flatMap((row, r) => {
+		const y = 700 - r * 18
+		return row.map((text, c) => {
+			const height = r === 1 && c === 2 ? baseHeight * 0.83 : baseHeight
+			const width = text.length * height * 0.5
+			const x = c === 0 ? 72 : c === 1 ? 260 : c === 2 ? 276 : 550 - width
+			return { text, x, y, width, height, rotation: 0, fontName: r === 0 ? 'bold' : 'regular', hasEOL: c === row.length - 1 }
+		})
+	})
+	const tables = layoutTables([{ pageNumber: 1, width: 612, height: 792, items }], { fonts })
+	assert.equal(tables.length, 1)
+	assert.deepEqual(rows(tables[0].grid), data)
+})
+
 test('nothing outside src/pdf imports the pdf code', () => {
 	const src = new URL('../src/', import.meta.url).pathname
 	const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === 'pdf' && dir === src ? [] : walk(join(dir, e.name))) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []))

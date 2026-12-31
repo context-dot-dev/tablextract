@@ -1035,12 +1035,24 @@ const splitIntoCells = (line: PdfLine): Cell[] => {
 			? [item]
 			: splitItemAtValueBreaks(item)
 	);
+	const valueBaselines = new Map<PdfLayoutItem, number>();
+	let valueBaselineY = line.baseY;
+	for (const item of splitContent) {
+		valueBaselines.set(item, valueBaselineY);
+		if (!isRaisedFootnoteMarker(item, line.baseHeight, valueBaselineY))
+			valueBaselineY = item.y;
+	}
 	const cells = splitItemsIntoCells(
 		splitContent,
 		line,
 		(previous, item) =>
 			isColumnBoundary(previous, item) ||
-			isValueBreak(previous, item, line.baseHeight),
+			isValueBreak(
+				previous,
+				item,
+				line.baseHeight,
+				valueBaselines.get(item) ?? line.baseY
+			),
 		shouldPrefixCurrency
 	);
 	lineCells.set(line, cells);
@@ -1140,18 +1152,26 @@ const isValueCellText = (text: string): boolean =>
 const isDigitGroupContinuation = (left: string, right: string): boolean =>
 	DIGIT_GROUP_LEAD_PATTERN.test(left) && DIGIT_GROUP_PATTERN.test(right);
 
+const isRaisedFootnoteMarker = (
+	item: PdfLayoutItem,
+	glyphHeight: number,
+	baselineY: number
+): boolean =>
+	item.height > 0 &&
+	item.height <= glyphHeight * SMALL_SCRIPT_MAX_HEIGHT_RATIO &&
+	FOOTNOTE_MARKER_ONLY_PATTERN.test(item.text.trim()) &&
+	item.y > baselineY + glyphHeight * 0.18;
+
 const isValueBreak = (
 	previous: PdfLayoutItem,
 	item: PdfLayoutItem,
-	glyphHeight: number
+	glyphHeight: number,
+	baselineY: number
 ): boolean => {
 	if (!isValueCellText(previous.text) || !isValueCellText(item.text))
 		return false;
 	// A raised footnote marker ("12.3¹") belongs to the value it follows.
-	const isFootnoteMarker =
-		item.height <= glyphHeight * SMALL_SCRIPT_MAX_HEIGHT_RATIO &&
-		FOOTNOTE_MARKER_ONLY_PATTERN.test(item.text.trim());
-	if (isFootnoteMarker) return false;
+	if (isRaisedFootnoteMarker(item, glyphHeight, baselineY)) return false;
 	const gap = gapBefore(previous, item);
 	const isSpaced =
 		gap >= glyphHeight * MIN_VALUE_GAP_RATIO ||
