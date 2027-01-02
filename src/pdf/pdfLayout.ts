@@ -98,7 +98,7 @@ const pdfJsAssetUrl = (directory: string): string | undefined => {
 	const pdfJsAssetDirectory = path.dirname(
 		createRequire(import.meta.url).resolve('pdfjs-dist/package.json')
 	);
-	return `${path.join(pdfJsAssetDirectory, directory)}${path.sep}`;
+	return `${path.join(pdfJsAssetDirectory, directory)}/`;
 };
 
 export const loadPdfLayout = async (
